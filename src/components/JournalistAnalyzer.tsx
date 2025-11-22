@@ -1,8 +1,8 @@
 "use client";
 import React, { useState } from "react";
-import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
+import { buildApiUrl, API_ENDPOINTS } from "../config/api";
 import {
   ChevronDown,
   ChevronUp,
@@ -33,9 +33,10 @@ interface AnalysisResponse {
       confidence: string;
       evidence: string;
     };
-    credibilityScore: {
+    haloScore: {
       score: number;
-      reasoning: string;
+      level: string;
+      description: string;
     };
     notableWorks: Array<{
       title: string;
@@ -98,7 +99,7 @@ interface AnalysisResponse {
         tone: number;
         bias: string;
         controversy: number;
-        credibility: number;
+        halo_score: number;
       };
     };
   };
@@ -127,31 +128,51 @@ export default function JournalistAnalyzer() {
     setLogs([]);
     setExpanded(false);
     setLoading(true);
-    addLog(`🚀 Sending "${name}" to backend...`);
+    addLog(`🚀 Analyzing "${name}"...`);
 
     try {
-      const response = await axios.post<AnalysisResponse>(
-        "http://localhost:8000/analyze",
-        { name: name.trim() },
-        { timeout: 90000, headers: { "Content-Type": "application/json" } }
-      );
-      addLog("✅ Analysis received.");
-      setAnalysis(response.data);
+      const apiUrl = buildApiUrl(API_ENDPOINTS.ANALYZE);
+      addLog(`🔗 API URL: ${apiUrl}`);
+      
+      const response = await fetch(apiUrl, {
+        method: "POST",
+        headers: { 
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify({ name: name.trim() }),
+        credentials: 'omit', // Don't send cookies for CORS
+        mode: 'cors' // Explicit CORS mode
+      });
+      
+      addLog(`📡 Response status: ${response.status}`);
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        addLog(`❌ Error response: ${errorText}`);
+        setError(`Analysis failed (${response.status}): ${errorText}`);
+        return;
+      }
+      
+      const data = await response.json();
+      addLog("✅ Analysis received successfully!");
+      setAnalysis(data);
+      
     } catch (error: any) {
-      const message = error.response?.data?.detail || error.message;
-      setError(`Analysis failed: ${message}`);
-      addLog(`❌ Error: ${message}`);
+      console.error("Full error:", error);
+      addLog(`❌ Network error: ${error.message}`);
+      setError(`Network error: ${error.message}`);
     } finally {
       setLoading(false);
     }
   };
 
   const viewDetailedProfile = () => {
-    if (analysis && aiProfile) {
+    if (analysis && analysis.aiProfile) {
       // Store analysis data in sessionStorage
-      sessionStorage.setItem(`journalist_${aiProfile.name}`, JSON.stringify(analysis));
+      sessionStorage.setItem(`journalist_${analysis.aiProfile.name}`, JSON.stringify(analysis));
       // Navigate to profile page
-      navigate(`/profile/${encodeURIComponent(aiProfile.name)}`);
+      navigate(`/profile/${encodeURIComponent(analysis.aiProfile.name)}`);
     }
   };
 
@@ -163,22 +184,23 @@ export default function JournalistAnalyzer() {
     aiProfile?.digitalPresence?.profileImage || "/placeholder.jpg";
   const socialLinks = aiProfile?.digitalPresence?.verifiedLinks || [];
   const articles = aiProfile?.articlesAnalyzed?.keyArticles || [];
-  const credScore = aiProfile?.credibilityScore?.score || 0;
+  const haloScore = aiProfile?.haloScore?.score || 0;
+  const haloLevel = aiProfile?.haloScore?.level || "Unknown";
+  const haloDescription = aiProfile?.haloScore?.description || "";
   const recScore = aiProfile?.recommendationScore?.overall || 0;
 
   return (
-    <div className="max-w-6xl mx-auto mt-16 p-8 rounded-2xl shadow-xl bg-card/80 backdrop-blur-md border border-border space-y-8">
+    <div id="analyzer" className="max-w-6xl mx-auto mt-16 p-8 rounded-2xl shadow-xl bg-card/80 backdrop-blur-md border border-border space-y-8">
       {/* Header */}
       <motion.h1
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
         className="text-4xl font-orbitron font-bold text-primary mb-2 text-center"
       >
-        Journalist Credibility Analyzer
+        Journalist Profile Analyzer
       </motion.h1>
       <p className="text-center text-muted-foreground mb-6">
-        Enter a journalist's name to fetch profile, articles, and AI-based
-        credibility analysis.
+        Enter a journalist's name to fetch profile, articles, and AI-based transparency analysis.
       </p>
 
       {/* Input Section */}
@@ -225,7 +247,7 @@ export default function JournalistAnalyzer() {
               }}
             />
             <div className="flex-1 space-y-3">
-              <h2 className="text-3xl font-semibold text-primary font-orbitron border-b border-border pb-2">
+              <h2 className="text-3xl font-semibold text-primary border-b border-border pb-2">
                 {journalistName}
               </h2>
               <p className="text-muted-foreground leading-relaxed">
@@ -268,14 +290,22 @@ export default function JournalistAnalyzer() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs text-muted-foreground">
-                    Credibility Score
+                    Halo Score
                   </p>
                   <p className="text-3xl font-bold text-blue-500">
-                    {credScore}/100
+                    {haloScore}/100
+                  </p>
+                  <p className="text-xs text-blue-400 font-medium">
+                    {haloLevel}
                   </p>
                 </div>
                 <Target size={32} className="text-blue-500/50" />
               </div>
+              {haloDescription && (
+                <p className="text-xs text-muted-foreground mt-2">
+                  {haloDescription}
+                </p>
+              )}
             </div>
 
             <div className="p-4 rounded-lg bg-gradient-to-br from-green-500/10 to-green-600/10 border border-green-500/30">

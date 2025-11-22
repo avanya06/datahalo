@@ -4,14 +4,17 @@ import SideNav from "@/components/SideNav";
 import HeroSection from "@/components/HeroSection";
 import HowItWorks from "@/components/HowItWorks";
 import Features from "@/components/Features";
-import Dashboard from "@/components/Dashboard";
 import Impact from "@/components/Impact";
-import Revenue from "@/components/Revenue";
 import Contact from "@/components/Contact";
 import JournalistAnalyzer from "@/components/JournalistAnalyzer";
+import News from "@/components/News";
 
 const Index = () => {
-  const [showIntro, setShowIntro] = useState(true);
+  // Check if user has already seen the intro in this session
+  const [showIntro, setShowIntro] = useState(() => {
+    const hasSeenIntro = sessionStorage.getItem('hasSeenIntro');
+    return hasSeenIntro !== 'true';
+  });
 
   useEffect(() => {
     document.documentElement.style.scrollBehavior = "smooth";
@@ -21,8 +24,13 @@ const Index = () => {
     };
   }, []);
 
+  const handleIntroComplete = () => {
+    setShowIntro(false);
+    sessionStorage.setItem('hasSeenIntro', 'true');
+  };
+
   if (showIntro) {
-    return <IntroPage onComplete={() => setShowIntro(false)} />;
+    return <IntroPage onComplete={handleIntroComplete} />;
   }
 
   return (
@@ -33,10 +41,9 @@ const Index = () => {
         <HeroSection />
         <HowItWorks />
         <Features />
-        <Dashboard />
         <JournalistAnalyzer />
+        <News />
         <Impact />
-        <Revenue />
         <Contact />
       </main>
     </div>

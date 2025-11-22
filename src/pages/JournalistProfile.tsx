@@ -36,8 +36,17 @@ interface AnalysisData {
       confidence: string;
       evidence: string;
     };
-    credibilityScore: {
+    haloScore?: {
       score: number;
+      level: string;
+      description: string;
+      breakdown: {
+        reach_index: number;
+        engagement_ratio: number;
+        transparency_layer: number;
+        work_footprint: number;
+        public_resonance: number;
+      };
       reasoning: string;
     };
     notableWorks: Array<{
@@ -101,7 +110,7 @@ interface AnalysisData {
         tone: number;
         bias: string;
         controversy: number;
-        credibility: number;
+        halo_score: number;
       };
     };
   };
@@ -112,20 +121,64 @@ export default function JournalistProfile() {
   const navigate = useNavigate();
   const [data, setData] = useState<AnalysisData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    // Get data from sessionStorage (passed from analyzer)
-    const storedData = sessionStorage.getItem(`journalist_${name}`);
-    if (storedData) {
-      setData(JSON.parse(storedData));
-      setLoading(false);
-    } else {
-      // Redirect back if no data
-      navigate("/");
-    }
+    const fetchProfileData = async () => {
+      if (!name) {
+        navigate("/");
+        return;
+      }
+
+      try {
+        setLoading(true);
+        
+        // First, try to get data from sessionStorage
+        const storedData = sessionStorage.getItem(`journalist_${name}`);
+        if (storedData) {
+          setData(JSON.parse(storedData));
+          setLoading(false);
+          return;
+        }
+
+        // If not in sessionStorage, fetch from API
+        const API_URL = import.meta.env.VITE_API_URL || "https://datahalo.onrender.com" || "http://localhost:8000";
+        const response = await fetch(`${API_URL}/journalist/${encodeURIComponent(name)}`);
+        
+        if (!response.ok) {
+          throw new Error("Failed to fetch journalist data");
+        }
+
+        const apiData = await response.json();
+        
+        if (apiData.status === "success" && apiData.journalist) {
+          // Transform API response to match expected format
+          const profileData: AnalysisData = {
+            status: "success",
+            journalist: apiData.journalist.name,
+            articlesAnalyzed: apiData.journalist.articlesAnalyzed,
+            aiProfile: apiData.journalist.aiProfile
+          };
+          
+          setData(profileData);
+          
+          // Store in sessionStorage for future use
+          sessionStorage.setItem(`journalist_${name}`, JSON.stringify(profileData));
+        } else {
+          throw new Error("Invalid data received from server");
+        }
+      } catch (err) {
+        console.error("Error fetching profile:", err);
+        setError("Failed to load profile. The journalist may not be analyzed yet.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProfileData();
   }, [name, navigate]);
 
-  if (loading || !data) {
+  if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted flex items-center justify-center">
         <div className="text-center">
@@ -136,8 +189,29 @@ export default function JournalistProfile() {
     );
   }
 
+  if (error || !data) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted flex items-center justify-center">
+        <div className="text-center max-w-md mx-auto p-8">
+          <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-xl mb-4">
+            <AlertTriangle className="w-16 h-16 text-destructive mx-auto" />
+          </div>
+          <h2 className="text-2xl font-bold mb-2">Profile Not Found</h2>
+          <p className="text-muted-foreground mb-6">
+            {error || "This journalist hasn't been analyzed yet."}
+          </p>
+          <button
+            onClick={() => navigate("/")}
+            className="px-6 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors"
+          >
+            Go to Analyzer
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const aiProfile = data.aiProfile;
-  const credScore = aiProfile.credibilityScore?.score || 0;
   const recScore = aiProfile.recommendationScore?.overall || 0;
 
   // Get score color
@@ -159,11 +233,20 @@ export default function JournalistProfile() {
       <header className="sticky top-0 z-50 backdrop-blur-lg bg-card/80 border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
           <button
-            onClick={() => navigate("/")}
-            className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors"
+            onClick={() => {
+              navigate('/');
+              // Wait for navigation to complete, then scroll to analyzer
+              setTimeout(() => {
+                const analyzerElement = document.getElementById('analyzer');
+                if (analyzerElement) {
+                  analyzerElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+              }, 100);
+            }}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-card/50 backdrop-blur-sm border border-border/50 hover:border-primary/50 transition-all duration-300 text-foreground hover:text-primary"
           >
-            <ArrowLeft size={20} />
-            <span className="font-medium">Back to Search</span>
+            <ArrowLeft className="w-5 h-5" />
+            <span className="font-medium">Back to Analyzer</span>
           </button>
           <h1 className="text-xl font-orbitron font-bold text-primary">
             DataHalo Profile
@@ -249,30 +332,11 @@ export default function JournalistProfile() {
 
         {/* Score Dashboard */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {/* Credibility Score */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className={`p-6 rounded-xl bg-gradient-to-br ${getScoreBgColor(credScore)} border shadow-lg`}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <Target size={24} className="text-blue-500" />
-              <span className="text-xs font-semibold text-muted-foreground">CREDIBILITY</span>
-            </div>
-            <div className={`text-4xl font-bold ${getScoreColor(credScore)}`}>
-              {credScore}/100
-            </div>
-            <p className="text-xs text-muted-foreground mt-2">
-              {credScore >= 75 ? "Highly Credible" : credScore >= 50 ? "Moderately Credible" : "Low Credibility"}
-            </p>
-          </motion.div>
-
           {/* Recommendation Score */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
+            transition={{ delay: 0.1 }}
             className={`p-6 rounded-xl bg-gradient-to-br ${getScoreBgColor(recScore)} border shadow-lg`}
           >
             <div className="flex items-center justify-between mb-2">
@@ -291,7 +355,7 @@ export default function JournalistProfile() {
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
+            transition={{ delay: 0.2 }}
             className="p-6 rounded-xl bg-gradient-to-br from-purple-500/10 to-purple-600/10 border border-purple-500/30 shadow-lg"
           >
             <div className="flex items-center justify-between mb-2">
@@ -310,7 +374,7 @@ export default function JournalistProfile() {
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
+            transition={{ delay: 0.3 }}
             className="p-6 rounded-xl bg-gradient-to-br from-orange-500/10 to-orange-600/10 border border-orange-500/30 shadow-lg"
           >
             <div className="flex items-center justify-between mb-2">
@@ -432,18 +496,70 @@ export default function JournalistProfile() {
 
           {/* Right Column */}
           <div className="space-y-6">
-            {/* Credibility Assessment */}
+            {/* Halo Score Assessment */}
+            {aiProfile.haloScore && (
+              <motion.div
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                className="bg-card/90 rounded-xl border border-border p-6 shadow-lg"
+              >
+                <h3 className="text-xl font-semibold text-primary mb-4 flex items-center gap-2">
+                  <Target size={20} />
+                  Halo Score - {aiProfile.haloScore.level}
+                </h3>
+                
+                {/* Score Display */}
+                <div className={`p-4 rounded-xl bg-gradient-to-br ${getScoreBgColor(aiProfile.haloScore.score)} border mb-4`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-muted-foreground">Overall Score</span>
+                    <span className={`text-3xl font-bold ${getScoreColor(aiProfile.haloScore.score)}`}>
+                      {aiProfile.haloScore.score}/100
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-2">{aiProfile.haloScore.description}</p>
+                </div>
+
+                {/* Breakdown */}
+                <div className="space-y-2 mb-4">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground">Reach Index</span>
+                    <span className="font-semibold">{aiProfile.haloScore.breakdown.reach_index}/25</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground">Engagement Ratio</span>
+                    <span className="font-semibold">{aiProfile.haloScore.breakdown.engagement_ratio}/20</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground">Transparency Layer</span>
+                    <span className="font-semibold">{aiProfile.haloScore.breakdown.transparency_layer}/25</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground">Work Footprint</span>
+                    <span className="font-semibold">{aiProfile.haloScore.breakdown.work_footprint}/20</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground">Public Resonance</span>
+                    <span className="font-semibold">{aiProfile.haloScore.breakdown.public_resonance}/10</span>
+                  </div>
+                </div>
+
+                <p className="text-xs text-muted-foreground">{aiProfile.haloScore.reasoning}</p>
+              </motion.div>
+            )}
+
+            {/* Recommendation Details */}
             <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.1 }}
               className="bg-card/90 rounded-xl border border-border p-6 shadow-lg"
             >
               <h3 className="text-xl font-semibold text-primary mb-4 flex items-center gap-2">
                 <Target size={20} />
-                Credibility Assessment
+                Recommendation Analysis
               </h3>
               <p className="text-sm text-foreground mb-4">
-                {aiProfile.credibilityScore?.reasoning}
+                {aiProfile.recommendationScore?.reasoning}
               </p>
               
               {/* Strengths */}
@@ -720,9 +836,9 @@ export default function JournalistProfile() {
                 {aiProfile._metadata.verification_rate}%
               </div>
               <div>
-                <span className="font-semibold">Automated Scores:</span>
+                <span className="font-semibold">Halo Score:</span>
                 <br />
-                Tone: {aiProfile._metadata.automated_scores.tone}/10
+                {aiProfile._metadata.automated_scores.halo_score}/100
               </div>
             </div>
           </div>
